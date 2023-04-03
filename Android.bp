@@ -17,12 +17,12 @@ package {
 }
 
 android_app {
-    name: "CarLatinIME",
+    name: "BikeLatinIME",
     srcs: ["src/**/*.java"],
     resource_dirs: ["res"],
     certificate: "shared",
     overrides: ["LatinIME"],
-    libs: ["android.car"],
+    libs: ["codelinaro.bike"],
     static_libs: [
         "android-common",
         "jsr305",

@@ -13,12 +13,18 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+/*
+ * Changes from Qualcomm Innovation Center are provided under the following license:
+ *
+ * Copyright (c) 2023 Qualcomm Innovation Center, Inc. All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
+ */
 package com.android.inputmethod.latin;
 
-import android.car.Car;
-import android.car.CarNotConnectedException;
-import android.car.drivingstate.CarUxRestrictions;
-import android.car.drivingstate.CarUxRestrictionsManager;
+import codelinaro.bike.Bike;
+import codelinaro.bike.BikeNotConnectedException;
+import codelinaro.bike.drivingstate.BikeUxRestrictions;
+import codelinaro.bike.drivingstate.BikeUxRestrictionsManager;
 import android.content.ComponentName;
 import android.content.ServiceConnection;
 import android.content.res.Configuration;
@@ -69,8 +75,8 @@ public class CarLatinIME extends InputMethodService {
 
     private Keyboard mQweKeyboard;
     private Keyboard mSymbolKeyboard;
-    private Car mCar;
-    private CarUxRestrictionsManager mUxRManager;
+    private Bike mCar;
+    private BikeUxRestrictionsManager mUxRManager;
 
     private View mLockoutView;
     private KeyboardView mPopupKeyboardView;
@@ -108,34 +114,34 @@ public class CarLatinIME extends InputMethodService {
                 public void onServiceConnected(ComponentName name, IBinder service) {
                     Log.d(TAG, "Car Service connected");
                     try {
-                        mUxRManager = (CarUxRestrictionsManager) mCar.getCarManager(
-                                Car.CAR_UX_RESTRICTION_SERVICE);
+                        mUxRManager = (BikeUxRestrictionsManager) mCar.getCarManager(
+                                Bike.CAR_UX_RESTRICTION_SERVICE);
                         if (mUxRManager != null) {
                             mUxRManager.registerListener(mCarUxRListener);
                         } else {
-                            Log.e(TAG, "CarUxRestrictions service not available");
+                            Log.e(TAG, "BikeUxRestrictions service not available");
                         }
-                    } catch (CarNotConnectedException e) {
+                    } catch (BikeNotConnectedException e) {
                         Log.e(TAG, "car not connected", e);
                     }
                 }
 
                 @Override
                 public void onServiceDisconnected(ComponentName name) {
-                    Log.e(TAG, "CarService: onServiceDisconnedted " + name);
+                    Log.e(TAG, "BikeService: onServiceDisconnedted " + name);
                 }
             };
 
-    private final CarUxRestrictionsManager.OnUxRestrictionsChangedListener mCarUxRListener =
-            new CarUxRestrictionsManager.OnUxRestrictionsChangedListener() {
+    private final BikeUxRestrictionsManager.OnUxRestrictionsChangedListener mCarUxRListener =
+            new BikeUxRestrictionsManager.OnUxRestrictionsChangedListener() {
                 @Override
-                public void onUxRestrictionsChanged(CarUxRestrictions restrictions) {
+                public void onUxRestrictionsChanged(BikeUxRestrictions restrictions) {
                     if (restrictions == null) {
                         return;
                     }
                     boolean keyboardEnabled =
                             (restrictions.getActiveRestrictions()
-                                    & CarUxRestrictions.UX_RESTRICTIONS_NO_KEYBOARD) == 0;
+                                    & BikeUxRestrictions.UX_RESTRICTIONS_NO_KEYBOARD) == 0;
                     mHandler.sendMessage(mHandler.obtainMessage(
                             MSG_ENABLE_KEYBOARD, keyboardEnabled ? 1 : 0, 0, null));
                 }
@@ -149,7 +155,7 @@ public class CarLatinIME extends InputMethodService {
     @Override
     public void onCreate() {
         super.onCreate();
-        mCar = Car.createCar(this, mCarConnectionListener);
+        mCar = Bike.createBike(this, mCarConnectionListener);
         mCar.connect();
 
         mQweKeyboard = createKeyboard(LAYOUT_XML);

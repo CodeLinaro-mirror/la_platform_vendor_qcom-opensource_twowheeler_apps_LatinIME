@@ -21,6 +21,7 @@ import android.car.drivingstate.CarUxRestrictions;
 import android.car.drivingstate.CarUxRestrictionsManager;
 import android.content.ComponentName;
 import android.content.ServiceConnection;
+import android.content.Context;
 import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.inputmethodservice.InputMethodService;
@@ -220,15 +221,13 @@ public class CarLatinIME extends InputMethodService {
     }
 
     private Keyboard createKeyboard(String layoutXml) {
-        Resources res = this.getResources();
-        Configuration configuration = res.getConfiguration();
-        Locale oldLocale = configuration.locale;
-        configuration.locale = new Locale(DEFAULT_LANGUAGE);
-        res.updateConfiguration(configuration, res.getDisplayMetrics());
+        Configuration configuration = new Configuration(this.getResources().getConfiguration());
+        configuration.setLocale(new Locale(DEFAULT_LANGUAGE));
+        Context localizedContext = this.createConfigurationContext(configuration);
+        Resources res = localizedContext.getResources();
         Keyboard ret = new Keyboard(
-                this, res.getIdentifier(layoutXml, "xml", getPackageName()));
+                localizedContext, res.getIdentifier(layoutXml, "xml", getPackageName()));
         mLocale = configuration.locale;
-        configuration.locale = oldLocale;
         return ret;
     }
 

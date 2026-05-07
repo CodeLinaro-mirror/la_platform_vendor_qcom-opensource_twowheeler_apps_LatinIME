@@ -276,22 +276,17 @@ public class CarLatinIME extends InputMethodService {
                     InputConnection inputConnection = getCurrentInputConnection();
                     switch (primaryCode) {
                         case Keyboard.KEYCODE_SHIFT:
-                            toggleCapitalization();
+                            handleShift();
                             break;
                         case Keyboard.KEYCODE_MODE_CHANGE:
-                            if (mKeyboardView.getKeyboard() == mQweKeyboard) {
-                                mKeyboardView.setKeyboard(mSymbolKeyboard, getLocale());
-                            } else {
-                                mKeyboardView.setKeyboard(mQweKeyboard, getLocale());
-                            }
+                            handleModeChange();
                             break;
                         case Keyboard.KEYCODE_DONE:
                             int action = mEditorInfo.imeOptions & EditorInfo.IME_MASK_ACTION;
                             inputConnection.performEditorAction(action);
                             break;
                         case Keyboard.KEYCODE_DELETE:
-                            inputConnection.deleteSurroundingText(1, 0);
-                            updateCapitalization();
+                            handleDelete(inputConnection);
                             break;
                         case KEYCODE_MAIN_KEYBOARD:
                             mKeyboardView.setKeyboard(mQweKeyboard, getLocale());
@@ -300,75 +295,18 @@ public class CarLatinIME extends InputMethodService {
                             // No number keyboard layout support.
                             break;
                         case KEYCODE_ALPHA_KEYBOARD:
-                            //loadKeyboard(ALPHA_LAYOUT_XML);
                             break;
                         case KEYCODE_CLOSE_KEYBOARD:
                             requestHideSelf(0);
                             break;
                         case KEYCODE_CYCLE_CHAR:
-                            CharSequence text = inputConnection.getTextBeforeCursor(1, 0);
-                            if (TextUtils.isEmpty(text)) {
-                                break;
-                            }
-
-                            char currChar = text.charAt(0);
-                            char altChar = cycleCharacter(currChar);
-                            // Don't modify text if there is no alternate.
-                            if (currChar != altChar) {
-                                inputConnection.deleteSurroundingText(1, 0);
-                                inputConnection.commitText(String.valueOf(altChar), 1);
-                            }
+                            handleCycleChar(inputConnection);
                             break;
                         case KEYCODE_ENTER:
-                            final int imeOptionsActionId = getImeOptionsActionIdFromEditorInfo(
-                                    mEditorInfo);
-                            if (IME_ACTION_CUSTOM_LABEL == imeOptionsActionId) {
-                                // Either we have an actionLabel and we should
-                                // performEditorAction with
-                                // actionId regardless of its value.
-                                inputConnection.performEditorAction(mEditorInfo.actionId);
-                            } else if (EditorInfo.IME_ACTION_NONE != imeOptionsActionId) {
-                                // We didn't have an actionLabel, but we had another action to
-                                // execute.
-                                // EditorInfo.IME_ACTION_NONE explicitly means no action. In
-                                // contrast,
-                                // EditorInfo.IME_ACTION_UNSPECIFIED is the default value for an
-                                // action, so it
-                                // means there should be an action and the app didn't bother to
-                                // set a specific
-                                // code for it - presumably it only handles one. It does not have
-                                // to be treated
-                                // in any specific way: anything that is not IME_ACTION_NONE
-                                // should be sent to
-                                // performEditorAction.
-                                inputConnection.performEditorAction(imeOptionsActionId);
-                            } else {
-                                // No action label, and the action from imeOptions is NONE: this
-                                // is a regular
-                                // enter key that should input a carriage return.
-                                String txt = Character.toString((char) primaryCode);
-                                if (mKeyboardView.isShifted()) {
-                                    txt = txt.toUpperCase(mLocale);
-                                }
-                                if (Log.isLoggable(TAG, Log.DEBUG)) {
-                                    Log.d(TAG, "commitText " + txt);
-                                }
-                                inputConnection.commitText(txt, 1);
-                                updateCapitalization();
-                            }
+                            handleEnter(inputConnection, primaryCode);
                             break;
                         default:
-                            String commitText = Character.toString((char) primaryCode);
-                            // Chars always come through as lowercase, so we have to explicitly
-                            // uppercase them if the keyboard is shifted.
-                            if (mKeyboardView.isShifted()) {
-                                commitText = commitText.toUpperCase(mLocale);
-                            }
-                            if (Log.isLoggable(TAG, Log.DEBUG)) {
-                                Log.d(TAG, "commitText " + commitText);
-                            }
-                            inputConnection.commitText(commitText, 1);
-                            updateCapitalization();
+                            handleDefaultKey(inputConnection, primaryCode);
                     }
                 }
 
@@ -447,6 +385,68 @@ public class CarLatinIME extends InputMethodService {
                     requestHideSelf(0);
                 }
             };
+
+    private void handleShift() {
+        toggleCapitalization();
+    }
+
+    private void handleModeChange() {
+        if (mKeyboardView.getKeyboard() == mQweKeyboard) {
+            mKeyboardView.setKeyboard(mSymbolKeyboard, getLocale());
+        } else {
+            mKeyboardView.setKeyboard(mQweKeyboard, getLocale());
+        }
+    }
+
+    private void handleDelete(InputConnection inputConnection) {
+        inputConnection.deleteSurroundingText(1, 0);
+        updateCapitalization();
+    }
+
+    private void handleCycleChar(InputConnection inputConnection) {
+        CharSequence text = inputConnection.getTextBeforeCursor(1, 0);
+        if (TextUtils.isEmpty(text)) {
+            return;
+        }
+
+        char currChar = text.charAt(0);
+        char altChar = cycleCharacter(currChar);
+        if (currChar != altChar) {
+            inputConnection.deleteSurroundingText(1, 0);
+            inputConnection.commitText(String.valueOf(altChar), 1);
+        }
+    }
+
+    private void handleEnter(InputConnection inputConnection, int primaryCode) {
+        final int imeOptionsActionId = getImeOptionsActionIdFromEditorInfo(mEditorInfo);
+        if (IME_ACTION_CUSTOM_LABEL == imeOptionsActionId) {
+            inputConnection.performEditorAction(mEditorInfo.actionId);
+        } else if (EditorInfo.IME_ACTION_NONE != imeOptionsActionId) {
+            inputConnection.performEditorAction(imeOptionsActionId);
+        } else {
+            String txt = Character.toString((char) primaryCode);
+            if (mKeyboardView.isShifted()) {
+                txt = txt.toUpperCase(mLocale);
+            }
+            if (Log.isLoggable(TAG, Log.DEBUG)) {
+                Log.d(TAG, "commitText " + txt);
+            }
+            inputConnection.commitText(txt, 1);
+            updateCapitalization();
+        }
+    }
+
+    private void handleDefaultKey(InputConnection inputConnection, int primaryCode) {
+        String commitText = Character.toString((char) primaryCode);
+        if (mKeyboardView.isShifted()) {
+            commitText = commitText.toUpperCase(mLocale);
+        }
+        if (Log.isLoggable(TAG, Log.DEBUG)) {
+            Log.d(TAG, "commitText " + commitText);
+        }
+        inputConnection.commitText(commitText, 1);
+        updateCapitalization();
+    }
 
     /**
      * Cycle through alternate characters of the given character. Return the same character if

@@ -158,10 +158,18 @@ public class CarLatinIME extends InputMethodService {
 
     @Override
     public void onDestroy() {
-        super.onDestroy();
+        if (mUxRManager != null) {
+            try {
+                mUxRManager.unregisterListener();
+            } catch (CarNotConnectedException e) {
+                Log.e(TAG, "Car not connected during unregisterListener", e);
+            }
+            mUxRManager = null;
+        }
         if (mCar != null) {
             mCar.disconnect();
         }
+        super.onDestroy();
     }
 
     @Override

@@ -24,7 +24,7 @@
     <application android:label="@string/english_ime_name"
          android:icon="@drawable/ic_launcher_keyboard"
          android:supportsRtl="true"
-         android:allowBackup="true"
+         android:allowBackup="false"
          android:directBootAware="true"
          android:theme="@android:style/Theme.DeviceDefault.InputMethod">
 

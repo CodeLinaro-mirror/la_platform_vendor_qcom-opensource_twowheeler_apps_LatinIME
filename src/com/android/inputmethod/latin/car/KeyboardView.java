@@ -280,7 +280,6 @@ public class KeyboardView extends View implements View.OnClickListener {
     private ValueAnimator mAnimateOutAnimator;
     private int mScrimAlpha;
     private ValueAnimator mScrimAlphaAnimator;
-    private int mAnimateCenter;
 
     public KeyboardView(Context context, AttributeSet attrs) {
         this(context, attrs, 0);

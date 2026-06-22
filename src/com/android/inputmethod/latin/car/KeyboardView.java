@@ -272,7 +272,7 @@ public class KeyboardView extends View implements View.OnClickListener {
     private boolean mUseSecondaryColor = true;
     private Locale mLocale;
 
-    Handler mHandler = new KeyboardHander(this);
+    private Handler mHandler = new KeyboardHandler(this);
 
     private float mAnimateInValue;
     private ValueAnimator mAnimateInAnimator;
@@ -289,16 +289,37 @@ public class KeyboardView extends View implements View.OnClickListener {
         super(context, attrs, defStyle);
         mContext = context;
 
+        int previewLayout = initAttributes(context, attrs, defStyle);
+        mPreviewPopup = initPreviewPopup(context, previewLayout);
+        mPaint = initPaint();
+
+        mPadding = new Rect(0, 0, 0, 0);
+        mMiniKeyboardCache = new HashMap<Key,View>();
+        mKeyBackground.getPadding(mPadding);
+
+        mSwipeThreshold = (int) (500 * getResources().getDisplayMetrics().density);
+        mDisambiguateSwipe = true;
+
+        mAccessibilityManager = context.getSystemService(AccessibilityManager.class);
+
+        int color = getResources().getColor(R.color.ime_background_letters);
+        mPopupScrimColor = Color.argb(
+                SCRIM_ALPHA, Color.red(color), Color.green(color), Color.blue(color));
+        mBackgroundColor = Color.TRANSPARENT;
+
+        mKeyPunctuationSize =
+                (int) getResources().getDimension(R.dimen.keyboard_key_punctuation_height);
+
+        resetMultiTap();
+        initGestureDetector();
+        initAnimators();
+    }
+
+    private int initAttributes(Context context, AttributeSet attrs, int defStyle) {
         TypedArray a =
                 context.obtainStyledAttributes(
                         attrs, R.styleable.KeyboardView, defStyle, 0);
-
-        LayoutInflater inflate =
-                (LayoutInflater) context
-                        .getSystemService(Context.LAYOUT_INFLATER_SERVICE);
-
         int previewLayout = 0;
-
         int n = a.getIndexCount();
 
         for (int i = 0; i < n; i++) {
@@ -344,57 +365,45 @@ public class KeyboardView extends View implements View.OnClickListener {
         a.recycle();
         a = mContext.obtainStyledAttributes(R.styleable.KeyboardView);
         a.recycle();
+        return previewLayout;
+    }
 
-        mPreviewPopup = new PopupWindow(context);
+    private PopupWindow initPreviewPopup(Context context, int previewLayout) {
+        PopupWindow previewPopup = new PopupWindow(context);
         if (previewLayout != 0) {
+            LayoutInflater inflate =
+                    (LayoutInflater) context
+                            .getSystemService(Context.LAYOUT_INFLATER_SERVICE);
             mPreviewText = (TextView) inflate.inflate(previewLayout, null);
             mPreviewTextSizeLarge = (int) mPreviewText.getTextSize();
-            mPreviewPopup.setContentView(mPreviewText);
-            mPreviewPopup.setBackgroundDrawable(null);
+            previewPopup.setContentView(mPreviewText);
+            previewPopup.setBackgroundDrawable(null);
         } else {
             mShowPreview = false;
         }
 
-        mPreviewPopup.setTouchable(false);
-
+        previewPopup.setTouchable(false);
         mPopupParent = this;
-        //mPredicting = true;
+        return previewPopup;
+    }
 
-        mPaint = new Paint();
-        mPaint.setAntiAlias(true);
-        mPaint.setTextSize(mKeyTextSize);
-        mPaint.setTextAlign(Align.CENTER);
-        mPaint.setAlpha(MAX_ALPHA);
+    private Paint initPaint() {
+        Paint paint = new Paint();
+        paint.setAntiAlias(true);
+        paint.setTextSize(mKeyTextSize);
+        paint.setTextAlign(Align.CENTER);
+        paint.setAlpha(MAX_ALPHA);
 
         if (mFontFamily != null) {
             Typeface typeface = Typeface.create(mFontFamily, mTextStyle);
-            mPaint.setTypeface(typeface);
+            paint.setTypeface(typeface);
+        } else {
+            paint.setTypeface(Typeface.create(Typeface.DEFAULT, mTextStyle));
         }
-        else {
-            mPaint.setTypeface(Typeface.create(Typeface.DEFAULT, mTextStyle));
-        }
+        return paint;
+    }
 
-        mPadding = new Rect(0, 0, 0, 0);
-        mMiniKeyboardCache = new HashMap<Key,View>();
-        mKeyBackground.getPadding(mPadding);
-
-        mSwipeThreshold = (int) (500 * getResources().getDisplayMetrics().density);
-        mDisambiguateSwipe = true;
-
-        mAccessibilityManager =
-            (AccessibilityManager) context.getSystemService(Context.ACCESSIBILITY_SERVICE);
-
-        int color = getResources().getColor(R.color.ime_background_letters);
-        mPopupScrimColor = Color.argb(
-                SCRIM_ALPHA, Color.red(color), Color.green(color), Color.blue(color));
-        mBackgroundColor = Color.TRANSPARENT;
-
-        mKeyPunctuationSize =
-                (int) getResources().getDimension(R.dimen.keyboard_key_punctuation_height);
-
-        resetMultiTap();
-        initGestureDetector();
-
+    private void initAnimators() {
         mAnimateInValue = MAX_ANIMATION_VALUE;
         mAnimateInAnimator = ValueAnimator.ofFloat(MIN_ANIMATION_VALUE, MAX_ANIMATION_VALUE);
         AccelerateDecelerateInterpolator accInterpolator = new AccelerateDecelerateInterpolator();
@@ -718,10 +727,58 @@ public class KeyboardView extends View implements View.OnClickListener {
 
     @SuppressWarnings("unused")
     private void onBufferDraw() {
+        ensureBuffer();
+
+        final Canvas canvas = mCanvas;
+        canvas.clipRect(mDirtyRect, Op.REPLACE);
+
+        if (mKeyboard == null) return;
+
+        final int kbdPaddingLeft = getPaddingLeft();
+        final int kbdPaddingTop = getPaddingTop();
+        final Key invalidKey = mInvalidatedKey;
+
+        mPaint.setColor(mKeyTextColorPrimary);
+        boolean drawSingleKey = false;
+        if (invalidKey != null && canvas.getClipBounds(mClipRegion)) {
+            if (invalidKey.x + kbdPaddingLeft - 1 <= mClipRegion.left &&
+                    invalidKey.y + kbdPaddingTop - 1 <= mClipRegion.top &&
+                    invalidKey.x + invalidKey.width + kbdPaddingLeft + 1 >= mClipRegion.right &&
+                    invalidKey.y + invalidKey.height + kbdPaddingTop + 1 >= mClipRegion.bottom) {
+                drawSingleKey = true;
+            }
+        }
+        canvas.drawColor(0x00000000, PorterDuff.Mode.CLEAR);
+
+        float offset = getWidth() / 2 * (1 - mAnimateInValue);
+        canvas.translate(offset, 0);
+
+        float backgroundWidth = getWidth() * (mAnimateInValue - mAnimateOutValue);
+        int center;
+        if (mLastSentIndex != NOT_A_KEY && mLastSentIndex < mKeys.length) {
+            center = mKeys[mLastSentIndex].x + mKeys[mLastSentIndex].width / 2;
+        } else {
+            center = getWidth() / 2;
+        }
+
+        drawKeyboardBackground(canvas, backgroundWidth, center);
+        drawKeys(canvas, center, backgroundWidth, drawSingleKey);
+
+        mInvalidatedKey = null;
+
+        drawDimmingScrim(canvas);
+        canvas.translate(-offset, 0);
+
+        drawDebugTouchPoints(canvas);
+
+        mDrawPending = false;
+        mDirtyRect.setEmpty();
+    }
+
+    private void ensureBuffer() {
         if (mBuffer == null || mKeyboardChanged) {
             if (mBuffer == null || mKeyboardChanged &&
                     (mBuffer.getWidth() != getWidth() || mBuffer.getHeight() != getHeight())) {
-                // Make sure our bitmap is at least 1x1
                 final int width = Math.max(1, getWidth());
                 final int height = Math.max(1, getHeight());
                 mBuffer = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
@@ -730,158 +787,128 @@ public class KeyboardView extends View implements View.OnClickListener {
             invalidateAllKeys();
             mKeyboardChanged = false;
         }
-        final Canvas canvas = mCanvas;
-        canvas.clipRect(mDirtyRect, Op.REPLACE);
+    }
 
-        if (mKeyboard == null) return;
+    private void drawKeyboardBackground(Canvas canvas, float backgroundWidth, int center) {
+        mPaint.setColor(mBackgroundColor);
+        canvas.drawRect(mAnimateOutValue * center, 0, mAnimateOutValue * center + backgroundWidth,
+                getHeight(), mPaint);
+    }
 
-        final Paint paint = mPaint;
-        final Drawable keyBackground = mKeyBackground;
-        final Rect clipRegion = mClipRegion;
-        final Rect padding = mPadding;
+    private void drawKeys(Canvas canvas, int center, float backgroundWidth, boolean drawSingleKey) {
+        final int keyCount = mKeys.length;
         final int kbdPaddingLeft = getPaddingLeft();
         final int kbdPaddingTop = getPaddingTop();
-        final Key[] keys = mKeys;
         final Key invalidKey = mInvalidatedKey;
 
-        paint.setColor(mKeyTextColorPrimary);
-        boolean drawSingleKey = false;
-        if (invalidKey != null && canvas.getClipBounds(clipRegion)) {
-            // Is clipRegion completely contained within the invalidated key?
-            if (invalidKey.x + kbdPaddingLeft - 1 <= clipRegion.left &&
-                    invalidKey.y + kbdPaddingTop - 1 <= clipRegion.top &&
-                    invalidKey.x + invalidKey.width + kbdPaddingLeft + 1 >= clipRegion.right &&
-                    invalidKey.y + invalidKey.height + kbdPaddingTop + 1 >= clipRegion.bottom) {
-                drawSingleKey = true;
-            }
-        }
-        canvas.drawColor(0x00000000, PorterDuff.Mode.CLEAR);
-
-        // Animate in translation. No overall translation for animating out.
-        float offset = getWidth()/2 * (1 - mAnimateInValue);
-        canvas.translate(offset, 0);
-
-        // Draw background.
-        float backgroundWidth = getWidth() * (mAnimateInValue - mAnimateOutValue);
-        paint.setColor(mBackgroundColor);
-        int center;
-        if (mLastSentIndex != NOT_A_KEY && mLastSentIndex < keys.length) {
-            center = keys[mLastSentIndex].x + keys[mLastSentIndex].width / 2;
-        } else {
-            center = getWidth()/2;
-        }
-        canvas.drawRect(mAnimateOutValue * center, 0, mAnimateOutValue * center + backgroundWidth,
-                getHeight(), paint);
-        final int keyCount = keys.length;
         for (int i = 0; i < keyCount; i++) {
-            final Key key = keys[i];
+            final Key key = mKeys[i];
             if (drawSingleKey && invalidKey != key) {
                 continue;
             }
             int[] drawableState = key.getCurrentDrawableState();
-            keyBackground.setState(drawableState);
+            mKeyBackground.setState(drawableState);
             if (key.icon != null) {
                 key.icon.setState(drawableState);
             }
 
+            String label = key.label == null ? null : adjustCase(key.label).toString();
 
-            // Switch the character to uppercase if shift is pressed
-            String label = key.label == null? null : adjustCase(key.label).toString();
-
-            final Rect bounds = keyBackground.getBounds();
-            if (key.width != bounds.right ||
-                    key.height != bounds.bottom) {
-                keyBackground.setBounds(0, 0, key.width, key.height);
+            final Rect bounds = mKeyBackground.getBounds();
+            if (key.width != bounds.right || key.height != bounds.bottom) {
+                mKeyBackground.setBounds(0, 0, key.width, key.height);
             }
             float animateOutOffset = 0;
             if (mAnimateOutValue != MIN_ANIMATION_VALUE) {
-                animateOutOffset = (center - key.x - key.width/2) * mAnimateOutValue;
+                animateOutOffset = (center - key.x - key.width / 2) * mAnimateOutValue;
             }
             canvas.translate(key.x + kbdPaddingLeft + animateOutOffset, key.y + kbdPaddingTop);
-            keyBackground.draw(canvas);
+            mKeyBackground.draw(canvas);
 
             if (label != null && label.length() > 0) {
-                // Use primary color for letters and digits, secondary color for everything else
-                if (Character.isLetterOrDigit(label.charAt(0))) {
-                    paint.setColor(mKeyTextColorPrimary);
-                } else if (mUseSecondaryColor) {
-                    paint.setColor(mKeyTextColorSecondary);
-                }
-                // For characters, use large font. For labels like "Done", use small font.
-                if (label.length() > 1 && key.codes.length < 2) {
-                    paint.setTextSize(mLabelTextSize);
-                } else if (isPunctuation(label)) {
-                    paint.setTextSize(mKeyPunctuationSize);
-                } else {
-                    paint.setTextSize(mKeyTextSize);
-                }
-                if (mAnimateInValue != MAX_ANIMATION_VALUE) {
-                    int alpha =
-                            (int) ((backgroundWidth - key.x - key.width) / key.width * MAX_ALPHA);
-                    if (alpha > MAX_ALPHA) {
-                        alpha = MAX_ALPHA;
-                    } else if (alpha < 0) {
-                        alpha = 0;
-                    }
-                    paint.setAlpha(alpha);
-                } else if (mAnimateOutValue != MIN_ANIMATION_VALUE) {
-                    int alpha;
-                    if (i == mLastSentIndex) {
-                        // Fade out selected character from 1/2 to 3/4 of animate out.
-                        alpha = (int) ((3 - mAnimateOutValue * 4) * MAX_ALPHA);
-                    } else {
-                        // Fade out the rest from start to 1/2 of animate out.
-                        alpha = (int) ((1 - mAnimateOutValue * 2) * MAX_ALPHA);
-                    }
-                    if (alpha > MAX_ALPHA) {
-                        alpha = MAX_ALPHA;
-                    } else if (alpha < 0) {
-                        alpha = 0;
-                    }
-                    paint.setAlpha(alpha);
-                }
-                // Draw the text
-                canvas.drawText(label,
-                        (key.width - padding.left - padding.right) / 2
-                                + padding.left,
-                        (key.height - padding.top - padding.bottom) / 2
-                                + (paint.getTextSize() - paint.descent()) / 2 + padding.top,
-                        paint);
-                // Turn off drop shadow
-                paint.setShadowLayer(0, 0, 0, 0);
+                drawKeyLabel(canvas, key, label, i, backgroundWidth);
             } else if (key.icon != null) {
-                final int drawableX = (key.width - padding.left - padding.right
-                        - key.icon.getIntrinsicWidth()) / 2 + padding.left;
-                final int drawableY = (key.height - padding.top - padding.bottom
-                        - key.icon.getIntrinsicHeight()) / 2 + padding.top;
-                canvas.translate(drawableX, drawableY);
-                key.icon.setBounds(0, 0,
-                        key.icon.getIntrinsicWidth(), key.icon.getIntrinsicHeight());
-                key.icon.draw(canvas);
-                canvas.translate(-drawableX, -drawableY);
+                drawKeyIcon(canvas, key);
             }
             canvas.translate(-key.x - kbdPaddingLeft - animateOutOffset, -key.y - kbdPaddingTop);
         }
-        mInvalidatedKey = null;
-        // Overlay a dark rectangle to dim the keyboard
-        paint.setColor(mPopupScrimColor);
-        paint.setAlpha(mScrimAlpha);
-        canvas.drawRect(0, 0, getWidth(), getHeight(), paint);
-        canvas.translate(-offset, 0);
+    }
 
-        if (DEBUG && mShowTouchPoints) {
-            paint.setAlpha(128);
-            paint.setColor(0xFFFF0000);
-            canvas.drawCircle(mStartX, mStartY, 3, paint);
-            canvas.drawLine(mStartX, mStartY, mLastX, mLastY, paint);
-            paint.setColor(0xFF0000FF);
-            canvas.drawCircle(mLastX, mLastY, 3, paint);
-            paint.setColor(0xFF00FF00);
-            canvas.drawCircle((mStartX + mLastX) / 2, (mStartY + mLastY) / 2, 2, paint);
+    private void drawKeyLabel(Canvas canvas, Key key, String label, int keyIndex,
+            float backgroundWidth) {
+        if (Character.isLetterOrDigit(label.charAt(0))) {
+            mPaint.setColor(mKeyTextColorPrimary);
+        } else if (mUseSecondaryColor) {
+            mPaint.setColor(mKeyTextColorSecondary);
         }
 
-        mDrawPending = false;
-        mDirtyRect.setEmpty();
+        if (label.length() > 1 && key.codes.length < 2) {
+            mPaint.setTextSize(mLabelTextSize);
+        } else if (isPunctuation(label)) {
+            mPaint.setTextSize(mKeyPunctuationSize);
+        } else {
+            mPaint.setTextSize(mKeyTextSize);
+        }
+
+        if (mAnimateInValue != MAX_ANIMATION_VALUE) {
+            int alpha = (int) ((backgroundWidth - key.x - key.width) / key.width * MAX_ALPHA);
+            if (alpha > MAX_ALPHA) {
+                alpha = MAX_ALPHA;
+            } else if (alpha < 0) {
+                alpha = 0;
+            }
+            mPaint.setAlpha(alpha);
+        } else if (mAnimateOutValue != MIN_ANIMATION_VALUE) {
+            int alpha;
+            if (keyIndex == mLastSentIndex) {
+                alpha = (int) ((3 - mAnimateOutValue * 4) * MAX_ALPHA);
+            } else {
+                alpha = (int) ((1 - mAnimateOutValue * 2) * MAX_ALPHA);
+            }
+            if (alpha > MAX_ALPHA) {
+                alpha = MAX_ALPHA;
+            } else if (alpha < 0) {
+                alpha = 0;
+            }
+            mPaint.setAlpha(alpha);
+        }
+
+        canvas.drawText(label,
+                (key.width - mPadding.left - mPadding.right) / 2 + mPadding.left,
+                (key.height - mPadding.top - mPadding.bottom) / 2
+                        + (mPaint.getTextSize() - mPaint.descent()) / 2 + mPadding.top,
+                mPaint);
+        mPaint.setShadowLayer(0, 0, 0, 0);
+    }
+
+    private void drawKeyIcon(Canvas canvas, Key key) {
+        final int drawableX = (key.width - mPadding.left - mPadding.right
+                - key.icon.getIntrinsicWidth()) / 2 + mPadding.left;
+        final int drawableY = (key.height - mPadding.top - mPadding.bottom
+                - key.icon.getIntrinsicHeight()) / 2 + mPadding.top;
+        canvas.translate(drawableX, drawableY);
+        key.icon.setBounds(0, 0, key.icon.getIntrinsicWidth(), key.icon.getIntrinsicHeight());
+        key.icon.draw(canvas);
+        canvas.translate(-drawableX, -drawableY);
+    }
+
+    private void drawDimmingScrim(Canvas canvas) {
+        mPaint.setColor(mPopupScrimColor);
+        mPaint.setAlpha(mScrimAlpha);
+        canvas.drawRect(0, 0, getWidth(), getHeight(), mPaint);
+    }
+
+    private void drawDebugTouchPoints(Canvas canvas) {
+        if (DEBUG && mShowTouchPoints) {
+            mPaint.setAlpha(128);
+            mPaint.setColor(0xFFFF0000);
+            canvas.drawCircle(mStartX, mStartY, 3, mPaint);
+            canvas.drawLine(mStartX, mStartY, mLastX, mLastY, mPaint);
+            mPaint.setColor(0xFF0000FF);
+            canvas.drawCircle(mLastX, mLastY, 3, mPaint);
+            mPaint.setColor(0xFF00FF00);
+            canvas.drawCircle((mStartX + mLastX) / 2, (mStartY + mLastY) / 2, 2, mPaint);
+        }
     }
 
     private boolean isPunctuation(String label) {
@@ -1262,13 +1289,10 @@ public class KeyboardView extends View implements View.OnClickListener {
         int keyIndex = getKeyIndices(touchX, touchY, null);
         mPossiblePoly = possiblePoly;
 
-        // Track the last few movements to look for spurious swipes.
         if (action == MotionEvent.ACTION_DOWN) mSwipeTracker.clear();
         mSwipeTracker.addMovement(me);
 
-        // Ignore all motion events until a DOWN.
-        if (mAbortKey
-                && action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_CANCEL) {
+        if (mAbortKey && action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_CANCEL) {
             return true;
         }
 
@@ -1286,112 +1310,132 @@ public class KeyboardView extends View implements View.OnClickListener {
 
         switch (action) {
             case MotionEvent.ACTION_DOWN:
-                mAbortKey = false;
-                mStartX = touchX;
-                mStartY = touchY;
-                mLastCodeX = touchX;
-                mLastCodeY = touchY;
-                mLastKeyTime = 0;
-                mCurrentKeyTime = 0;
-                mLastKey = NOT_A_KEY;
-                mCurrentKey = keyIndex;
-                mDownKey = keyIndex;
-                mDownTime = me.getEventTime();
-                mLastMoveTime = mDownTime;
-                checkMultiTap(eventTime, keyIndex);
-                if (keyIndex != NOT_A_KEY) {
-                    mKeyboardActionListener.onPress(mKeys[keyIndex].codes[0]);
-                }
-                if (mCurrentKey >= 0 && mKeys[mCurrentKey].repeatable) {
-                    mRepeatKeyIndex = mCurrentKey;
-                    Message msg = mHandler.obtainMessage(MSG_REPEAT);
-                    mHandler.sendMessageDelayed(msg, REPEAT_START_DELAY);
-                    repeatKey();
-                    // Delivering the key could have caused an abort
-                    if (mAbortKey) {
-                        mRepeatKeyIndex = NOT_A_KEY;
-                        break;
-                    }
-                }
-                if (mCurrentKey != NOT_A_KEY) {
-                    Message msg = mHandler.obtainMessage(MSG_LONGPRESS, me);
-                    mHandler.sendMessageDelayed(msg, LONGPRESS_TIMEOUT);
-                }
-                showPreview(keyIndex);
+                handleTouchDown(me, touchX, touchY, keyIndex, eventTime);
                 break;
-
             case MotionEvent.ACTION_MOVE:
-                boolean continueLongPress = false;
-                if (keyIndex != NOT_A_KEY) {
-                    if (mCurrentKey == NOT_A_KEY) {
-                        mCurrentKey = keyIndex;
-                        mCurrentKeyTime = eventTime - mDownTime;
-                    } else {
-                        if (keyIndex == mCurrentKey) {
-                            mCurrentKeyTime += eventTime - mLastMoveTime;
-                            continueLongPress = true;
-                        } else if (mRepeatKeyIndex == NOT_A_KEY) {
-                            resetMultiTap();
-                            mLastKey = mCurrentKey;
-                            mLastCodeX = mLastX;
-                            mLastCodeY = mLastY;
-                            mLastKeyTime =
-                                    mCurrentKeyTime + eventTime - mLastMoveTime;
-                            mCurrentKey = keyIndex;
-                            mCurrentKeyTime = 0;
-                        }
-                    }
-                }
-                if (!continueLongPress) {
-                    // Cancel old longpress
-                    mHandler.removeMessages(MSG_LONGPRESS);
-                    // Start new longpress if key has changed
-                    if (keyIndex != NOT_A_KEY) {
-                        Message msg = mHandler.obtainMessage(MSG_LONGPRESS, me);
-                        mHandler.sendMessageDelayed(msg, LONGPRESS_TIMEOUT);
-                    }
-                }
-                showPreview(mCurrentKey);
-                mLastMoveTime = eventTime;
+                handleTouchMove(me, touchX, touchY, keyIndex, eventTime);
                 break;
-
             case MotionEvent.ACTION_UP:
-                removeMessages();
+                handleTouchUp(me, touchX, touchY, keyIndex, eventTime);
+                break;
+            case MotionEvent.ACTION_CANCEL:
+                handleTouchCancel(touchX, touchY);
+                break;
+        }
+        return true;
+    }
+
+    private void handleTouchDown(MotionEvent me, int touchX, int touchY, int keyIndex,
+            long eventTime) {
+        mAbortKey = false;
+        mStartX = touchX;
+        mStartY = touchY;
+        mLastCodeX = touchX;
+        mLastCodeY = touchY;
+        mLastKeyTime = 0;
+        mCurrentKeyTime = 0;
+        mLastKey = NOT_A_KEY;
+        mCurrentKey = keyIndex;
+        mDownKey = keyIndex;
+        mDownTime = me.getEventTime();
+        mLastMoveTime = mDownTime;
+        checkMultiTap(eventTime, keyIndex);
+        if (keyIndex != NOT_A_KEY) {
+            mKeyboardActionListener.onPress(mKeys[keyIndex].codes[0]);
+        }
+        if (mCurrentKey >= 0 && mKeys[mCurrentKey].repeatable) {
+            mRepeatKeyIndex = mCurrentKey;
+            Message msg = mHandler.obtainMessage(MSG_REPEAT);
+            mHandler.sendMessageDelayed(msg, REPEAT_START_DELAY);
+            repeatKey();
+            if (mAbortKey) {
+                mRepeatKeyIndex = NOT_A_KEY;
+                mLastX = touchX;
+                mLastY = touchY;
+                return;
+            }
+        }
+        if (mCurrentKey != NOT_A_KEY) {
+            Message msg = mHandler.obtainMessage(MSG_LONGPRESS, me);
+            mHandler.sendMessageDelayed(msg, LONGPRESS_TIMEOUT);
+        }
+        showPreview(keyIndex);
+        mLastX = touchX;
+        mLastY = touchY;
+    }
+
+    private void handleTouchMove(MotionEvent me, int touchX, int touchY, int keyIndex,
+            long eventTime) {
+        boolean continueLongPress = false;
+        if (keyIndex != NOT_A_KEY) {
+            if (mCurrentKey == NOT_A_KEY) {
+                mCurrentKey = keyIndex;
+                mCurrentKeyTime = eventTime - mDownTime;
+            } else {
                 if (keyIndex == mCurrentKey) {
                     mCurrentKeyTime += eventTime - mLastMoveTime;
-                } else {
+                    continueLongPress = true;
+                } else if (mRepeatKeyIndex == NOT_A_KEY) {
                     resetMultiTap();
                     mLastKey = mCurrentKey;
+                    mLastCodeX = mLastX;
+                    mLastCodeY = mLastY;
                     mLastKeyTime = mCurrentKeyTime + eventTime - mLastMoveTime;
                     mCurrentKey = keyIndex;
                     mCurrentKeyTime = 0;
                 }
-                if (mCurrentKeyTime < mLastKeyTime && mCurrentKeyTime < DEBOUNCE_TIME
-                        && mLastKey != NOT_A_KEY) {
-                    mCurrentKey = mLastKey;
-                    touchX = mLastCodeX;
-                    touchY = mLastCodeY;
-                }
-                showPreview(NOT_A_KEY);
-                Arrays.fill(mKeyIndices, NOT_A_KEY);
-                // If we're not on a repeating key (which sends on a DOWN event)
-                if (mRepeatKeyIndex == NOT_A_KEY && !mPopupKeyboardOnScreen && !mAbortKey) {
-                    detectAndSendKey(mCurrentKey, touchX, touchY, eventTime);
-                }
-                invalidateKey(keyIndex);
-                mRepeatKeyIndex = NOT_A_KEY;
-                break;
-            case MotionEvent.ACTION_CANCEL:
-                removeMessages();
-                dismissPopupKeyboard();
-                mAbortKey = true;
-                showPreview(NOT_A_KEY);
-                invalidateKey(mCurrentKey);
-                break;
+            }
         }
+        if (!continueLongPress) {
+            mHandler.removeMessages(MSG_LONGPRESS);
+            if (keyIndex != NOT_A_KEY) {
+                Message msg = mHandler.obtainMessage(MSG_LONGPRESS, me);
+                mHandler.sendMessageDelayed(msg, LONGPRESS_TIMEOUT);
+            }
+        }
+        showPreview(mCurrentKey);
+        mLastMoveTime = eventTime;
         mLastX = touchX;
         mLastY = touchY;
-        return true;
+    }
+
+    private void handleTouchUp(MotionEvent me, int touchX, int touchY, int keyIndex,
+            long eventTime) {
+        removeMessages();
+        if (keyIndex == mCurrentKey) {
+            mCurrentKeyTime += eventTime - mLastMoveTime;
+        } else {
+            resetMultiTap();
+            mLastKey = mCurrentKey;
+            mLastKeyTime = mCurrentKeyTime + eventTime - mLastMoveTime;
+            mCurrentKey = keyIndex;
+            mCurrentKeyTime = 0;
+        }
+        if (mCurrentKeyTime < mLastKeyTime && mCurrentKeyTime < DEBOUNCE_TIME
+                && mLastKey != NOT_A_KEY) {
+            mCurrentKey = mLastKey;
+            touchX = mLastCodeX;
+            touchY = mLastCodeY;
+        }
+        showPreview(NOT_A_KEY);
+        Arrays.fill(mKeyIndices, NOT_A_KEY);
+        if (mRepeatKeyIndex == NOT_A_KEY && !mPopupKeyboardOnScreen && !mAbortKey) {
+            detectAndSendKey(mCurrentKey, touchX, touchY, eventTime);
+        }
+        invalidateKey(keyIndex);
+        mRepeatKeyIndex = NOT_A_KEY;
+        mLastX = touchX;
+        mLastY = touchY;
+    }
+
+    private void handleTouchCancel(int touchX, int touchY) {
+        removeMessages();
+        dismissPopupKeyboard();
+        mAbortKey = true;
+        showPreview(NOT_A_KEY);
+        invalidateKey(mCurrentKey);
+        mLastX = touchX;
+        mLastY = touchY;
     }
 
     private boolean repeatKey() {
@@ -1608,10 +1652,10 @@ public class KeyboardView extends View implements View.OnClickListener {
         }
     }
 
-    private static class KeyboardHander extends Handler {
+    private static class KeyboardHandler extends Handler {
         private final WeakReference<KeyboardView> mKeyboardView;
 
-        public KeyboardHander(KeyboardView keyboardView) {
+        public KeyboardHandler(KeyboardView keyboardView) {
             mKeyboardView = new WeakReference<KeyboardView>(keyboardView);
         }
 
@@ -1640,3 +1684,4 @@ public class KeyboardView extends View implements View.OnClickListener {
         }
     }
 }
+

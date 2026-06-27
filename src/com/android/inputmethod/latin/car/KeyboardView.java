@@ -730,7 +730,7 @@ public class KeyboardView extends View implements View.OnClickListener {
         ensureBuffer();
 
         final Canvas canvas = mCanvas;
-        canvas.clipRect(mDirtyRect, Op.REPLACE);
+	canvas.clipRect(mDirtyRect);
 
         if (mKeyboard == null) return;
 

@@ -18,9 +18,6 @@
      coreApp="true"
      package="com.android.inputmethod.latin">
 
-    <uses-sdk android:minSdkVersion="22"
-         android:targetSdkVersion="23"/>
-
     <application android:label="@string/english_ime_name"
          android:icon="@drawable/ic_launcher_keyboard"
          android:supportsRtl="true"

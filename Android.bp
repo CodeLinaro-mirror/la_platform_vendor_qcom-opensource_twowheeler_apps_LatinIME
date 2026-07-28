@@ -26,13 +26,13 @@ android_app {
     static_libs: [
         "android-common",
         "jsr305",
+        "androidx.annotation_annotation",
     ],
     // Include all the resources regardless of system supported locales
     aapt_include_all_resources: true,
 
-    //TODO(b/72620511) Apps should not use platform APIs directly
-    //LOCAL_SDK_VERSION := current
-    platform_apis: true,
+    sdk_version: "system_current",
+    product_specific: true,
 
     // LOCAL_PROGUARD_FLAG_FILES := proguard.flags
     optimize: {
@@ -51,6 +51,7 @@ android_library {
     static_libs: [
         "android-common",
         "jsr305",
+        "androidx.annotation_annotation",
     ],
     aaptflags: ["--extra-packages com.android.inputmethod.latin"],
     platform_apis: true,

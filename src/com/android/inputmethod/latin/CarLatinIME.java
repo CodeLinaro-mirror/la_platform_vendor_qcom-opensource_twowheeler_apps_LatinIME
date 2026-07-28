@@ -42,6 +42,8 @@ import com.android.inputmethod.latin.car.KeyboardView;
 import java.lang.ref.WeakReference;
 import java.util.Locale;
 
+import com.android.internal.annotations.VisibleForTesting;
+
 import javax.annotation.concurrent.GuardedBy;
 
 /**
@@ -171,6 +173,21 @@ public class CarLatinIME extends InputMethodService {
             mCar.disconnect();
         }
         super.onDestroy();
+    }
+
+    @VisibleForTesting
+    void setCar(Car car) {
+        mCar = car;
+    }
+
+    @VisibleForTesting
+    void setCarUxRestrictionsManager(CarUxRestrictionsManager uxManager) {
+        mUxRManager = uxManager;
+    }
+
+    @VisibleForTesting
+    CarUxRestrictionsManager getCarUxRestrictionsManager() {
+        return mUxRManager;
     }
 
     @Override

@@ -325,40 +325,20 @@ public class KeyboardView extends View implements View.OnClickListener {
         for (int i = 0; i < n; i++) {
             int attr = a.getIndex(i);
 
-            switch (attr) {
-                case R.styleable.KeyboardView_keyBackground:
-                    mKeyBackground = a.getDrawable(attr);
-                    break;
-/*                case com.android.internal.R.styleable.KeyboardView_verticalCorrection:
-                    mVerticalCorrection = a.getDimensionPixelOffset(attr, 0);
-                    break;
-                case com.android.internal.R.styleable.KeyboardView_keyPreviewLayout:
-                    previewLayout = a.getResourceId(attr, 0);
-                    break;
-                case com.android.internal.R.styleable.KeyboardView_keyPreviewOffset:
-                    mPreviewOffset = a.getDimensionPixelOffset(attr, 0);
-                    break;
-                case com.android.internal.R.styleable.KeyboardView_keyPreviewHeight:
-                    mPreviewHeight = a.getDimensionPixelSize(attr, 80);
-                    break; */
-                case R.styleable.KeyboardView_keyTextSize:
-                    mKeyTextSize = a.getDimensionPixelSize(attr, 18);
-                    break;
-                case R.styleable.KeyboardView_keyTextColorPrimary:
-                    mKeyTextColorPrimary = a.getColor(attr, 0xFF000000);
-                    break;
-                case R.styleable.KeyboardView_keyTextColorSecondary:
-                    mKeyTextColorSecondary = a.getColor(attr, 0x99000000);
-                    break;
-                case R.styleable.KeyboardView_labelTextSize:
-                    mLabelTextSize = a.getDimensionPixelSize(attr, 14);
-                    break;
-                case R.styleable.KeyboardView_fontFamily:
-                    mFontFamily = a.getString(attr);
-                    break;
-                case R.styleable.KeyboardView_textStyle:
-                    mTextStyle = a.getInt(attr, 0);
-                    break;
+            if (attr == R.styleable.KeyboardView_keyBackground) {
+                mKeyBackground = a.getDrawable(attr);
+            } else if (attr == R.styleable.KeyboardView_keyTextSize) {
+                mKeyTextSize = a.getDimensionPixelSize(attr, 18);
+            } else if (attr == R.styleable.KeyboardView_keyTextColorPrimary) {
+                mKeyTextColorPrimary = a.getColor(attr, 0xFF000000);
+            } else if (attr == R.styleable.KeyboardView_keyTextColorSecondary) {
+                mKeyTextColorSecondary = a.getColor(attr, 0x99000000);
+            } else if (attr == R.styleable.KeyboardView_labelTextSize) {
+                mLabelTextSize = a.getDimensionPixelSize(attr, 14);
+            } else if (attr == R.styleable.KeyboardView_fontFamily) {
+                mFontFamily = a.getString(attr);
+            } else if (attr == R.styleable.KeyboardView_textStyle) {
+                mTextStyle = a.getInt(attr, 0);
             }
         }
 

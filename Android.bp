@@ -42,3 +42,19 @@ android_app {
         enabled: false,
     },
 }
+
+android_library {
+    name: "CarLatinIMEUnitTestsLib",
+    srcs: ["src/**/*.java"],
+    resource_dirs: ["res"],
+    libs: ["android.car"],
+    static_libs: [
+        "android-common",
+        "jsr305",
+    ],
+    aaptflags: ["--extra-packages com.android.inputmethod.latin"],
+    platform_apis: true,
+    optimize: {
+        enabled: false,
+    },
+}

@@ -42,7 +42,7 @@ import com.android.inputmethod.latin.car.KeyboardView;
 import java.lang.ref.WeakReference;
 import java.util.Locale;
 
-import androidx.annotation.VisibleForTesting;
+import com.android.internal.annotations.VisibleForTesting;
 
 import javax.annotation.concurrent.GuardedBy;
 
